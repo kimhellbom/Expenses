@@ -6,23 +6,29 @@ import { formatGBP, formatMoney, friendlyDate } from "../format";
 import { ExpenseForm } from "../components/ExpenseForm";
 import type { Category, Expense } from "../types";
 
-export function History({ onReview }: { onReview: () => void }) {
+export function History({
+  onReview,
+  onDeleted,
+}: {
+  onReview: () => void;
+  onDeleted: (deleted: Expense) => void;
+}) {
   const { expenses, categories, pending, reload } = useStore();
   const [editing, setEditing] = useState<Expense | null>(null);
 
   const catById = new Map<string, Category>(categories.map((c) => [c.id, c]));
   const groups = groupByDay(expenses);
 
-  async function handleDelete(id: string) {
-    if (!confirm("Delete this expense?")) return;
-    await deleteExpense(id);
+  async function handleDelete(expense: Expense) {
+    await deleteExpense(expense.id);
     await reload();
+    onDeleted(expense);
   }
 
   if (editing) {
     return (
-      <div className="page">
-        <header className="page-head">
+      <div className="add-screen">
+        <header className="add-head">
           <h1>Edit expense</h1>
         </header>
         <ExpenseForm
@@ -83,7 +89,7 @@ export function History({ onReview }: { onReview: () => void }) {
                   <button
                     className="entry-del"
                     aria-label="Delete"
-                    onClick={() => handleDelete(e.id)}
+                    onClick={() => handleDelete(e)}
                   >
                     ✕
                   </button>

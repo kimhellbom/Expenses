@@ -6,6 +6,7 @@ import { ExpenseForm } from "./ExpenseForm";
 vi.mock("../store", () => ({
   useStore: () => ({
     categories: [],
+    expenses: [],
     fxCache: { base: "GBP", date: "2026-12-01", rates: { EUR: 1.1364 }, fetchedAt: 0 },
     fxStatus: "ok",
     online: true,
@@ -25,6 +26,6 @@ it("edits a foreign expense at its saved rate, not today's", () => {
     createdAt: 1,
   };
   const html = renderToStaticMarkup(<ExpenseForm initial={saved} onDone={() => {}} />);
-  expect(html).toContain("≈ £85.00 GBP");
-  expect(html).toContain("1 GBP = 1.1765 EUR (saved rate)");
+  // The amount section is folded, so the GBP value shows in its summary line.
+  expect(html).toContain("€100.00 · £85.00");
 });

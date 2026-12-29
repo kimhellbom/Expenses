@@ -3,6 +3,7 @@ import {
   byCategory,
   currentMonthKey,
   expensesInMonth,
+  frequentCategories,
   groupByDay,
   monthKey,
   shiftMonth,
@@ -92,5 +93,29 @@ describe("groupByDay", () => {
     expect(groups.map((g) => g.date)).toEqual(["2026-06-02", "2026-06-01"]);
     expect(groups[0].total).toBe(10);
     expect(groups[1].total).toBe(5);
+  });
+});
+
+describe("frequentCategories", () => {
+  it("ranks by use, breaks ties by recency, and skips inactive categories", () => {
+    const rows = [
+      exp({ categoryId: "food", createdAt: 1 }),
+      exp({ categoryId: "beer", createdAt: 2 }),
+      exp({ categoryId: "gone", createdAt: 3 }),
+      exp({ categoryId: "gone", createdAt: 4 }),
+    ];
+    expect(frequentCategories(rows, cats).map((c) => c.id)).toEqual(["beer", "food"]);
+    rows.push(exp({ categoryId: "food", createdAt: 0 }));
+    expect(frequentCategories(rows, cats).map((c) => c.id)).toEqual(["food", "beer"]);
+  });
+
+  it("only looks at the latest entries and respects the limit", () => {
+    const rows = [
+      exp({ categoryId: "food", createdAt: 1 }),
+      exp({ categoryId: "food", createdAt: 2 }),
+      exp({ categoryId: "beer", createdAt: 3 }),
+    ];
+    expect(frequentCategories(rows, cats, 3, 1).map((c) => c.id)).toEqual(["beer"]);
+    expect(frequentCategories(rows, cats, 1).map((c) => c.id)).toEqual(["food"]);
   });
 });
