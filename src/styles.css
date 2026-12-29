@@ -104,7 +104,8 @@ select,
 
 .screen {
   flex: 1;
-  overflow-y: auto;
+  /* The document scrolls, not this element, so pinned actions can stick. */
+  overflow-x: clip;
   padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
 }
 
@@ -221,11 +222,6 @@ select,
 }
 
 /* ---- Add form ---- */
-.form {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
 .amount-block {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -441,11 +437,6 @@ select,
   flex-direction: column;
   gap: 10px;
 }
-.add-panel-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
 .add-cta {
   width: 100%;
   padding: 17px;
@@ -462,17 +453,91 @@ select,
   font-weight: 600;
   cursor: pointer;
 }
-.add-details {
-  margin-top: 12px;
+.add-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
-.add-details summary {
+/* Date shortcuts + note on one row; the note takes whatever width is left. */
+.date-note {
+  display: flex;
+  gap: 6px;
+}
+.date-chip {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 46px;
+  padding: 0 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 14px;
   color: var(--muted);
   cursor: pointer;
-  padding: 8px 0;
-  font-size: 14px;
 }
-.add-details .field {
-  margin-top: 10px;
+.date-chip-active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+}
+.date-pick:focus-within {
+  outline: 2px solid var(--accent);
+}
+.date-pick input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+/* Desktop Chrome only opens the picker from its icon; stretch it over the chip. */
+.date-pick input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.note-input {
+  flex: 1;
+  min-width: 0;
+  height: 46px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0 12px;
+  outline: none;
+}
+.note-input:focus {
+  border-color: var(--accent);
+}
+/* Edit screen: one tappable line per section. */
+.edit-flow {
+  gap: 12px;
+}
+.edit-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.edit-row[aria-expanded="true"] {
+  border-color: var(--accent);
+}
+.edit-value {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .fx-line {
   margin-top: 10px;
@@ -513,26 +578,18 @@ select,
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.field input,
-.row input {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 12px;
-  outline: none;
-}
-.field input:focus,
 .amount-block:focus-within {
   border-color: var(--accent);
 }
+/* Pinned above the tab bar, so the primary action never drops below the fold. */
 .form-actions {
+  position: sticky;
+  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+  z-index: 5;
   display: flex;
   gap: 10px;
+  padding: 8px 0;
+  background: var(--bg);
 }
 .form-actions .btn {
   flex: 1;
@@ -588,6 +645,83 @@ select,
   line-height: 1.2;
 }
 
+/* Most-used shortcuts, at the very bottom where the thumb rests. */
+.cat-frequent {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.cat-chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 46px;
+  padding: 0 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.cat-chip:active {
+  transform: scale(0.96);
+}
+.cat-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Short phones: tighter tiles so the whole step fits without scrolling. */
+@media (max-height: 760px) {
+  .cat-tile {
+    min-height: 62px;
+    padding: 6px;
+    gap: 2px;
+  }
+}
+
+/* ---- Undo toast ---- */
+.toast {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 12px);
+  z-index: 9;
+  max-width: 488px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 6px 6px 16px;
+  background: var(--primary);
+  color: var(--on-primary);
+  border-radius: var(--radius);
+  font-size: 15px;
+  animation: screen-in 0.18s ease;
+}
+/* Don't cover pinned actions (edit / review). */
+.app:has(.form-actions) .toast {
+  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 80px);
+}
+.toast-msg {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toast-undo {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 16px;
+  background: none;
+  border: none;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 /* ---- Banners ---- */
 .banner {
   background: var(--surface-2);
@@ -601,10 +735,6 @@ select,
   font-size: 12px;
   padding: 4px 10px;
   border-radius: 999px;
-}
-.net-on {
-  background: var(--accent-soft);
-  color: var(--accent);
 }
 .net-off {
   background: var(--warn-soft);

@@ -97,3 +97,25 @@ export function groupByDay(expenses: Expense[]): Array<{
     .sort((a, b) => (a[0] < b[0] ? 1 : -1))
     .map(([date, items]) => ({ date, total: totalGBP(items), items }));
 }
+
+/**
+ * The categories used most in the latest `window` entries (by creation time),
+ * most used first; ties go to the more recently used. Archived or deleted
+ * categories are skipped because `categories` only holds the active ones.
+ */
+export function frequentCategories(
+  expenses: Expense[],
+  categories: Category[],
+  limit = 3,
+  window = 60,
+): Category[] {
+  const latest = [...expenses].sort((a, b) => b.createdAt - a.createdAt).slice(0, window);
+  const counts = new Map<string, number>();
+  for (const e of latest) counts.set(e.categoryId, (counts.get(e.categoryId) ?? 0) + 1);
+  const lookup = new Map(categories.map((c) => [c.id, c]));
+  // Map keeps most-recent-first insertion order and the sort is stable.
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .flatMap(([id]) => lookup.get(id) ?? [])
+    .slice(0, limit);
+}

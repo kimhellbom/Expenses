@@ -15,9 +15,7 @@ export function formatGBP(amount: number): string {
 export function friendlyDate(isoDate: string): string {
   const today = todayISO();
   if (isoDate === today) return "Today";
-  const y = new Date();
-  y.setDate(y.getDate() - 1);
-  if (isoDate === toISODate(y)) return "Yesterday";
+  if (isoDate === yesterdayISO()) return "Yesterday";
   const [yr, mo, da] = isoDate.split("-").map(Number);
   return new Date(yr, mo - 1, da).toLocaleDateString(undefined, {
     weekday: "short",
@@ -35,4 +33,10 @@ export function toISODate(d: Date): string {
 
 export function todayISO(): string {
   return toISODate(new Date());
+}
+
+export function yesterdayISO(): string {
+  const y = new Date();
+  y.setDate(y.getDate() - 1);
+  return toISODate(y);
 }

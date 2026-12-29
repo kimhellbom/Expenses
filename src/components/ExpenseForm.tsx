@@ -1,50 +1,73 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useStore } from "../store";
 import { CURRENCIES, CURRENCY_SYMBOL, type Currency, type Expense } from "../types";
 import { convertToGBP, rateFor, round2 } from "../fx";
 import { newId, saveExpense } from "../db";
-import { todayISO } from "../format";
+import { formatMoney, todayISO } from "../format";
+import { frequentCategories } from "../stats";
 import { CategoryGrid } from "./CategoryGrid";
+import { DateNoteRow } from "./DateNoteRow";
 import { AmountKeypad, amountToPence, penceToAmount } from "./AmountKeypad";
+
+// Taps landing this soon after a step appears belong to the previous step (e.g.
+// a double-tap on "Next"); ignore them, since one category tap saves.
+const STEP_GUARD_MS = 350;
+
+/** The stored rate as override text, so reopening an expense keeps its GBP value. */
+function storedRate(e?: Expense): string {
+  // A foreign row with rate 1 was captured with no rate available: use today's.
+  return !e || e.originalCurrency === "GBP" || e.fxRate === 1 ? "" : String(e.fxRate);
+}
 
 // Shared form for creating and editing an expense. Computes and stores the
 // canonical GBP amount, keeping the original amount/currency/rate for reference.
 export function ExpenseForm({
   initial,
+  draft,
   onDone,
   onCancel,
-  floating = false,
 }: {
+  /** Expense being edited. Absent = the two-step Add flow. */
   initial?: Expense;
-  onDone: () => void;
+  /** An undone expense to pick up again in the Add flow, at the category step. */
+  draft?: Expense;
+  onDone: (saved: Expense) => void;
   onCancel?: () => void;
-  /** Render the primary action as an always-visible floating button (Add screen). */
-  floating?: boolean;
 }) {
-  const { categories, fxCache, fxStatus, reload, online } = useStore();
+  const seed = initial ?? draft;
+  const { categories, expenses, fxCache, fxStatus, reload, online } = useStore();
 
   // Amount is held as a raw pence-digit string driven by the keypad.
   const [digits, setDigits] = useState(
-    initial ? amountToPence(initial.originalAmount) : "",
+    seed ? amountToPence(seed.originalAmount) : "",
   );
   const [currency, setCurrency] = useState<Currency>(
-    initial?.originalCurrency ?? "GBP",
+    seed?.originalCurrency ?? "GBP",
   );
   const [categoryId, setCategoryId] = useState<string | null>(
     initial?.categoryId ?? null,
   );
-  const [date, setDate] = useState(initial?.date ?? todayISO());
-  const [note, setNote] = useState(initial?.note ?? "");
+  // null = "today", resolved at save time so a form left open overnight stays right.
+  const [pickedDate, setPickedDate] = useState<string | null>(seed?.date ?? null);
+  const date = pickedDate ?? todayISO();
+  const [note, setNote] = useState(seed?.note ?? "");
 
   // Two-step entry on the Add screen: amount first (thumb-reachable keypad),
-  // then category. Editing keeps the single all-in-one form.
-  const [step, setStep] = useState<"amount" | "category">("amount");
-  const amountEntered = digits !== "";
+  // then a category tap, which saves.
+  const [step, setStep] = useState<"amount" | "category">(draft ? "category" : "amount");
+  const stepShownAt = useRef(Date.now());
+  const saving = useRef(false);
+  // Editing: the amount and category pickers stay folded until tapped.
+  const [open, setOpen] = useState<"amount" | "category" | null>(null);
+  const frequent = useMemo(
+    () => frequentCategories(expenses, categories),
+    [expenses, categories],
+  );
 
   // Rate = units of `currency` per 1 GBP. Editable so the user can override
   // when offline or paying at a known rate.
   const cacheRate = rateFor(currency, fxCache);
-  const [rateOverride, setRateOverride] = useState<string>("");
+  const [rateOverride, setRateOverride] = useState<string>(storedRate(seed));
   const effectiveRate =
     currency === "GBP"
       ? 1
@@ -63,15 +86,13 @@ export function ExpenseForm({
 
   const needsRate = currency !== "GBP";
   const rateKnown = currency === "GBP" || Number.isFinite(effectiveRate);
-  const canSave =
-    !!categoryId &&
-    Number.isFinite(numericAmount) &&
-    numericAmount > 0 &&
-    Number.isFinite(gbp);
+  const amountValid = Number.isFinite(gbp);
 
-  async function handleSave() {
-    if (!canSave || !categoryId) return;
+  async function save(categoryId: string | null) {
+    if (!amountValid || !categoryId || saving.current) return;
+    saving.current = true;
     const expense: Expense = {
+      ...initial,
       id: initial?.id ?? newId(),
       amountGBP: gbp,
       originalAmount: round2(numericAmount),
@@ -82,9 +103,23 @@ export function ExpenseForm({
       date,
       createdAt: initial?.createdAt ?? Date.now(),
     };
-    await saveExpense(expense);
-    await reload();
-    onDone();
+    try {
+      await saveExpense(expense);
+      await reload();
+      onDone(expense);
+    } finally {
+      saving.current = false;
+    }
+  }
+
+  function goTo(next: "amount" | "category") {
+    stepShownAt.current = Date.now();
+    setStep(next);
+  }
+
+  function saveOnTap(id: string) {
+    if (Date.now() - stepShownAt.current < STEP_GUARD_MS) return;
+    void save(id);
   }
 
   const currencyToggle = (
@@ -121,7 +156,7 @@ export function ExpenseForm({
       <details className="fx-details">
         <summary>
           rate: 1 GBP = {Number.isFinite(effectiveRate) ? effectiveRate : "?"} {currency}
-          {cacheRate && fxCache?.date ? ` (ECB ${fxCache.date})` : ""}
+          {cacheRate && fxCache?.date && !rateOverride.trim() ? ` (ECB ${fxCache.date})` : ""}
         </summary>
         <label className="fx-override">
           Override rate (1 GBP =)
@@ -139,32 +174,14 @@ export function ExpenseForm({
     </div>
   ) : null;
 
-  const detailsFields = (
-    <details className="add-details">
-      <summary>Date &amp; note (optional)</summary>
-      <label className="field">
-        <span className="field-label">Date</span>
-        <input
-          type="date"
-          value={date}
-          max={todayISO()}
-          onChange={(e) => setDate(e.target.value)}
-        />
-      </label>
-      <label className="field">
-        <span className="field-label">Note</span>
-        <input
-          type="text"
-          placeholder="e.g. lunch with Sam"
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-        />
-      </label>
-    </details>
+  const dateNoteRow = (
+    <DateNoteRow date={date} note={note} onDate={setPickedDate} onNote={setNote} />
   );
+  const amountText = formatMoney(penceToAmount(digits), currency);
+  const gbpText = needsRate && amountValid ? ` · ${formatMoney(gbp, "GBP")}` : "";
 
   // ---- Two-step Add flow (amount → category) ----
-  if (floating) {
+  if (!initial) {
     return (
       <div className="add-flow">
         <div className="add-step" key={step}>
@@ -176,46 +193,50 @@ export function ExpenseForm({
                 <AmountKeypad digits={digits} currency={currency} onChange={setDigits} />
                 {fxLine}
               </div>
-              <button
-                type="button"
-                className="btn btn-primary add-cta"
-                disabled={!amountEntered}
-                onClick={() => setStep("category")}
-              >
-                Next →
-              </button>
+              <div className="form-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary add-cta"
+                  disabled={!amountValid}
+                  onClick={() => goTo("category")}
+                >
+                  Next →
+                </button>
+              </div>
             </>
           ) : (
             <>
-              <button
-                type="button"
-                className="add-back"
-                onClick={() => setStep("amount")}
-                aria-label="Back to amount"
-              >
-                ← {CURRENCY_SYMBOL[currency]}
-                {penceToAmount(digits).toLocaleString(undefined, {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}
-                {needsRate && Number.isFinite(gbp) ? ` · £${gbp.toFixed(2)}` : ""}
-              </button>
-              {detailsFields}
-              {/* Spacer pushes the grid + CTA into the lower, thumb-reachable half. */}
+              <div className="add-summary">
+                <button
+                  type="button"
+                  className="add-back"
+                  onClick={() => goTo("amount")}
+                  aria-label="Back to amount"
+                >
+                  ← {amountText}
+                  {gbpText}
+                </button>
+                <span className="muted">Tap a category to save</span>
+              </div>
+              {/* Spacer pushes everything else into the lower, thumb-reachable half. */}
               <div className="add-spacer" />
-              <CategoryGrid
-                categories={categories}
-                selectedId={categoryId}
-                onSelect={setCategoryId}
-              />
-              <button
-                type="button"
-                className="btn btn-primary add-cta"
-                disabled={!canSave}
-                onClick={handleSave}
-              >
-                <span aria-hidden>✓ </span>Add expense
-              </button>
+              {dateNoteRow}
+              <CategoryGrid categories={categories} selectedId={null} onSelect={saveOnTap} />
+              {frequent.length === 3 && (
+                <div className="cat-frequent" role="group" aria-label="Most used">
+                  {frequent.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      className="cat-chip"
+                      onClick={() => saveOnTap(c.id)}
+                    >
+                      <span aria-hidden>{c.emoji}</span>
+                      <span className="cat-chip-name">{c.name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </>
           )}
         </div>
@@ -223,44 +244,55 @@ export function ExpenseForm({
     );
   }
 
-  // ---- Single-page form (editing an existing expense) ----
+  // ---- Editing: everything folded to one line each, actions pinned ----
+  const category = categories.find((c) => c.id === categoryId);
+  const toggle = (section: "amount" | "category") =>
+    setOpen((cur) => (cur === section ? null : section));
+
   return (
-    <div className="form">
-      <div className="amount-block">
-        {currencyToggle}
-        <AmountKeypad digits={digits} currency={currency} onChange={setDigits} />
-        {fxLine}
-      </div>
-
-      <label className="field-label">Category</label>
-      <CategoryGrid
-        categories={categories}
-        selectedId={categoryId}
-        onSelect={setCategoryId}
-      />
-
-      <div className="row">
-        <label className="field">
-          <span className="field-label">Date</span>
-          <input
-            type="date"
-            value={date}
-            max={todayISO()}
-            onChange={(e) => setDate(e.target.value)}
-          />
-        </label>
-      </div>
-
-      <label className="field">
-        <span className="field-label">Note</span>
-        <input
-          type="text"
-          placeholder="e.g. lunch with Sam"
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
+    <div className="add-flow edit-flow">
+      <div className="add-spacer" />
+      <button
+        type="button"
+        className="edit-row"
+        aria-expanded={open === "amount"}
+        onClick={() => toggle("amount")}
+      >
+        <span className="field-label">Amount</span>
+        <span className="edit-value">
+          {amountText}
+          {gbpText}
+        </span>
+      </button>
+      {open === "amount" && (
+        <div className="amount-block">
+          {currencyToggle}
+          <AmountKeypad digits={digits} currency={currency} onChange={setDigits} />
+          {fxLine}
+        </div>
+      )}
+      <button
+        type="button"
+        className="edit-row"
+        aria-expanded={open === "category"}
+        onClick={() => toggle("category")}
+      >
+        <span className="field-label">Category</span>
+        <span className="edit-value">
+          {category ? `${category.emoji} ${category.name}` : "Choose…"}
+        </span>
+      </button>
+      {open === "category" && (
+        <CategoryGrid
+          categories={categories}
+          selectedId={categoryId}
+          onSelect={(id) => {
+            setCategoryId(id);
+            setOpen(null);
+          }}
         />
-      </label>
-
+      )}
+      {dateNoteRow}
       <div className="form-actions">
         {onCancel && (
           <button type="button" className="btn btn-ghost" onClick={onCancel}>
@@ -270,10 +302,10 @@ export function ExpenseForm({
         <button
           type="button"
           className="btn btn-primary"
-          disabled={!canSave}
-          onClick={handleSave}
+          disabled={!amountValid || !categoryId}
+          onClick={() => save(categoryId)}
         >
-          {initial ? "Save changes" : "Add expense"}
+          Save changes
         </button>
       </div>
     </div>
