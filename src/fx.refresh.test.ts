@@ -28,7 +28,6 @@ describe("refreshRates", () => {
     expect(error).toBeUndefined();
     expect(cache?.rates.EUR).toBe(1.17);
     expect(cache?.rates.TRY).toBe(41.2);
-    // Only the first (primary) endpoint should be needed.
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -57,11 +56,9 @@ describe("refreshRates", () => {
   });
 
   it("keeps the previous cache when a later refresh fails", async () => {
-    // First, a successful fetch populates the cache.
     vi.stubGlobal("fetch", vi.fn(async () => okResponse({ EUR: 1.1, TRY: 39 })));
     await refreshRates();
 
-    // Then every endpoint fails; the prior cache should survive.
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => {

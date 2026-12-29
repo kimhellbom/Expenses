@@ -32,9 +32,8 @@ export function applyCalcKey(expr: string, key: string): string {
  * to evaluate or on divide-by-zero.
  */
 export function evalExpr(expr: string): number | null {
-  const tokens = expr.match(/\d+\.?\d*|\.\d+|[+\-*/]/g);
-  if (!tokens) return null;
-  const toks = [...tokens];
+  const toks: string[] | null = expr.match(/\d+\.?\d*|\.\d+|[+\-*/]/g);
+  if (!toks) return null;
   while (toks.length && /[+\-*/]/.test(toks[toks.length - 1])) toks.pop();
   if (toks[0] === "-") toks.unshift("0"); // negative start, e.g. continuing from "2-5="
   else if (toks.length && /[+*/]/.test(toks[0])) toks.shift(); // no other leading operator
@@ -66,11 +65,6 @@ export function evalExpr(expr: string): number | null {
 /** A result as an expression evalExpr can read back (never "1e-7"). */
 export function resultToExpr(n: number): string {
   return n.toFixed(9).replace(/\.?0+$/, "");
-}
-
-/** Whether the expression contains at least one operator between numbers. */
-export function hasOperation(expr: string): boolean {
-  return /\d[+\-*/]\d/.test(expr) || /\d[+\-*/]$/.test(expr);
 }
 
 /** Expression with pretty operator glyphs for display. */
