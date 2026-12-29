@@ -36,7 +36,8 @@ export function evalExpr(expr: string): number | null {
   if (!tokens) return null;
   const toks = [...tokens];
   while (toks.length && /[+\-*/]/.test(toks[toks.length - 1])) toks.pop();
-  if (toks.length && /[+\-*/]/.test(toks[0])) toks.shift(); // no leading operator
+  if (toks[0] === "-") toks.unshift("0"); // negative start, e.g. continuing from "2-5="
+  else if (toks.length && /[+*/]/.test(toks[0])) toks.shift(); // no other leading operator
   if (!toks.length) return null;
 
   // First pass: * and /.
@@ -60,6 +61,11 @@ export function evalExpr(expr: string): number | null {
     acc = op === "+" ? acc + b : acc - b;
   }
   return Number.isFinite(acc) ? acc : null;
+}
+
+/** A result as an expression evalExpr can read back (never "1e-7"). */
+export function resultToExpr(n: number): string {
+  return n.toFixed(9).replace(/\.?0+$/, "");
 }
 
 /** Whether the expression contains at least one operator between numbers. */

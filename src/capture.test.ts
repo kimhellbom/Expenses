@@ -32,6 +32,20 @@ describe("parseAmountToken", () => {
   it("handles a lone comma as decimal", () => {
     expect(parseAmountToken("7,50")).toBe(7.5);
   });
+  it("handles European grouping", () => {
+    expect(parseAmountToken("1.234,56")).toBe(1234.56);
+    expect(parseAmountToken("1.234.567,89")).toBe(1234567.89);
+    expect(parseAmountToken("1.234")).toBe(1234);
+  });
+  it("handles grouping without decimals and trailing punctuation", () => {
+    expect(parseAmountToken("1,234")).toBe(1234);
+    expect(parseAmountToken("1,234,567")).toBe(1234567);
+    expect(parseAmountToken("7.50.")).toBe(7.5);
+  });
+  it("rejects malformed numbers instead of guessing", () => {
+    expect(parseAmountToken("12345.678")).toBeNaN();
+    expect(parseAmountToken("1.2.34")).toBeNaN();
+  });
 });
 
 describe("parseCapture", () => {

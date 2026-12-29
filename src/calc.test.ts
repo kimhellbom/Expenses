@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { applyCalcKey, evalExpr, hasOperation, prettyExpr } from "./calc";
+import { applyCalcKey, evalExpr, hasOperation, prettyExpr, resultToExpr } from "./calc";
 
 describe("applyCalcKey", () => {
   it("appends digits", () => {
@@ -74,6 +74,18 @@ describe("evalExpr", () => {
   it("handles a single number", () => {
     expect(evalExpr("42")).toBe(42);
     expect(evalExpr("0.99")).toBeCloseTo(0.99, 10);
+  });
+});
+
+describe("resultToExpr", () => {
+  it.each(["2-5", "1/10000000", "10/4", "100*3"])("keeps the value of %s when re-evaluated", (e) => {
+    const v = evalExpr(e)!;
+    expect(evalExpr(resultToExpr(v))).toBeCloseTo(v, 9);
+  });
+
+  it("lets a negative result be calculated with further", () => {
+    expect(evalExpr(resultToExpr(-3) + "+10")).toBe(7);
+    expect(evalExpr(resultToExpr(-3) + "*2")).toBe(-6);
   });
 });
 
