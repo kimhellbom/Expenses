@@ -1,6 +1,6 @@
 import { memo, useState } from "react";
 import { CURRENCY_SYMBOL, type Currency } from "../types";
-import { applyCalcKey, evalExpr, prettyExpr } from "../calc";
+import { applyCalcKey, evalExpr, prettyExpr, resultToExpr } from "../calc";
 
 // Custom on-screen number pad so amount entry is instant and identical on iOS
 // and Android (iOS Safari can't open the native keyboard without a tap).
@@ -19,8 +19,7 @@ const MAX_DIGITS = 9; // up to £9,999,999.99
  */
 export function applyPence(digits: string, key: string): string {
   if (key === "back") return digits.slice(0, -1);
-  const add = key === "00" ? "00" : key;
-  const next = (digits + add).replace(/^0+/, ""); // drop leading zeros
+  const next = (digits + key).replace(/^0+/, ""); // drop leading zeros
   return next.slice(0, MAX_DIGITS);
 }
 
@@ -37,10 +36,7 @@ export function amountToPence(amount: number): string {
 
 /** Formatted display string, always two decimals with grouping (e.g. "1,234.50"). */
 export function formatPence(digits: string): string {
-  return penceToAmount(digits).toLocaleString(undefined, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+  return formatAmount(penceToAmount(digits));
 }
 
 function formatAmount(n: number): string {
@@ -114,14 +110,12 @@ export const AmountKeypad = memo(function AmountKeypad({
     const live = evalExpr(expr);
     function press(k: string) {
       if (k === "done") {
-        const v = evalExpr(expr);
-        onChange(v && v > 0 ? amountToPence(v) : "");
+        onChange(amountToPence(live ?? 0));
         setCalc(false);
         return;
       }
       if (k === "=") {
-        const v = evalExpr(expr);
-        setExpr(v === null ? "" : String(Math.round(v * 1e9) / 1e9));
+        setExpr(live === null ? "" : resultToExpr(live));
         return;
       }
       setExpr((e) => applyCalcKey(e, k));

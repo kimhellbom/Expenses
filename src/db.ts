@@ -1,5 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
-import type { Category, Expense, FxCache } from "./types";
+import { CURRENCIES, type Category, type Expense, type FxCache } from "./types";
 import {
   autoExpenseId,
   fingerprintOf,
@@ -171,7 +171,6 @@ export async function setMeta(key: string, value: unknown): Promise<void> {
 }
 
 export const FX_CACHE_KEY = "fxCache";
-export const LAST_RATES_KEY = "lastManualRates";
 
 export function getFxCache(): Promise<FxCache | undefined> {
   return getMeta<FxCache>(FX_CACHE_KEY);
@@ -221,7 +220,6 @@ export interface ImportSummary {
   pending: number;
   duplicates: number;
   failed: number;
-  pendingTotal: number;
 }
 
 /**
@@ -244,10 +242,15 @@ export async function importInbox(lines: string[]): Promise<ImportSummary> {
     .map((e) =>
       fingerprintOf(merchantKeyOf(e.merchant as string), e.originalCurrency, e.originalAmount, e.date),
     );
+  // The id keeps the original fingerprint even after the expense is edited.
+  const prefix = autoExpenseId("");
+  const existingIds = expenses
+    .filter((e) => e.id.startsWith(prefix))
+    .map((e) => e.id.slice(prefix.length));
   const res = ingestLines({
     lines,
     merchantRules: rules,
-    capturedKeys: [...capturedKeys, ...existingKeys],
+    capturedKeys: [...capturedKeys, ...existingIds, ...existingKeys],
     pending,
     fxCache,
     categoryIds: new Set(cats.map((c) => c.id)),
@@ -259,10 +262,9 @@ export async function importInbox(lines: string[]): Promise<ImportSummary> {
     const tx = db.transaction("expenses", "readwrite");
     for (const e of res.autoAdded) void tx.store.put(e);
     await tx.done;
-    const prefix = "auto:".length;
     await setCapturedKeys([
       ...capturedKeys,
-      ...res.autoAdded.map((e) => e.id.slice(prefix)),
+      ...res.autoAdded.map((e) => e.id.slice(prefix.length)),
     ]);
   }
   if (res.newPending.length) {
@@ -273,14 +275,14 @@ export async function importInbox(lines: string[]): Promise<ImportSummary> {
     pending: res.newPending.length,
     duplicates: res.duplicates,
     failed: res.failed,
-    pendingTotal: pending.length + res.newPending.length,
   };
 }
 
 /**
  * Resolve a pending capture into an expense under `categoryId`. When `remember`
  * is set, every future transaction from this merchant auto-files to the same
- * category (no review needed).
+ * category (no review needed). Throws, leaving the capture pending, when there's
+ * no FX rate to convert it with.
  */
 export async function resolvePending(
   fingerprint: string,
@@ -292,19 +294,12 @@ export async function resolvePending(
   if (!item) return;
 
   const fxCache = await getFxCache();
-  const rate = rateFor(item.currency, fxCache);
-  let gbp = rate !== undefined ? convertToGBP(item.amount, item.currency, rate) : NaN;
-  let fxRate = item.currency === "GBP" ? 1 : (rate ?? NaN);
-  if (!Number.isFinite(gbp)) {
-    // No rate available at all (offline, never cached): store face value so the
-    // row isn't lost; it can be corrected later from History.
-    gbp = round2(item.amount);
-    fxRate = Number.isFinite(fxRate) ? fxRate : 1;
-  }
+  const fxRate = rateFor(item.currency, fxCache);
+  if (!fxRate) throw new Error(`No ${item.currency} rate available yet.`);
 
   const expense: Expense = {
     id: autoExpenseId(fingerprint),
-    amountGBP: gbp,
+    amountGBP: convertToGBP(item.amount, item.currency, fxRate),
     originalAmount: round2(item.amount),
     originalCurrency: item.currency,
     fxRate,
@@ -351,16 +346,37 @@ export async function exportBackup(): Promise<Backup> {
   };
 }
 
-/** Replace all categories and expenses with the backup's contents. */
+function isValidBackup(data: Backup): boolean {
+  return (
+    data?.app === "expense-tracker" &&
+    Array.isArray(data.categories) &&
+    data.categories.length > 0 &&
+    data.categories.every((c) => typeof c?.id === "string" && typeof c.name === "string") &&
+    Array.isArray(data.expenses) &&
+    data.expenses.every(
+      (e) =>
+        typeof e?.id === "string" &&
+        typeof e.date === "string" &&
+        Number.isFinite(e.amountGBP) &&
+        Number.isFinite(e.originalAmount) &&
+        CURRENCIES.includes(e.originalCurrency),
+    )
+  );
+}
+
+/**
+ * Replace all categories and expenses with the backup's contents. Everything is
+ * validated first, so a bad file never clears existing data.
+ */
 export async function importBackup(data: Backup): Promise<void> {
-  if (data.app !== "expense-tracker" || !Array.isArray(data.expenses)) {
+  if (!isValidBackup(data)) {
     throw new Error("Not a valid Expenses backup file.");
   }
   const db = await getDB();
   const tx = db.transaction(["categories", "expenses"], "readwrite");
   await tx.objectStore("categories").clear();
   await tx.objectStore("expenses").clear();
-  for (const c of data.categories ?? []) tx.objectStore("categories").put(c);
+  for (const c of data.categories) tx.objectStore("categories").put(c);
   for (const e of data.expenses) tx.objectStore("expenses").put(e);
   await tx.done;
   if (data.merchantRules) await setMeta(MERCHANT_RULES_KEY, data.merchantRules);

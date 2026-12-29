@@ -25,7 +25,6 @@ export interface ParsedTxn {
   currency: Currency;
   date: string;
   ts: number;
-  raw: string;
 }
 
 export interface PendingTxn extends ParsedTxn {
@@ -70,19 +69,16 @@ export function prettyMerchant(name: string): string {
 }
 
 /**
- * Parse a money token like "7.50", "1,234.56" or "7,50" into a number.
- * Wallet uses a dot decimal; we defensively handle a comma decimal too.
+ * Parse a money token like "7.50", "1,234.56" or "1.234,56" into a number.
+ * Supported currencies have two decimals, so a separator followed by one or two
+ * final digits is the decimal point and any other must group thousands. Returns
+ * NaN for anything else rather than guessing.
  */
 export function parseAmountToken(token: string): number {
-  let t = token.replace(/[^\d.,]/g, "");
-  if (t.includes(",") && t.includes(".")) {
-    t = t.replace(/,/g, ""); // comma = thousands separator
-  } else if (t.includes(",") && !t.includes(".")) {
-    // Lone comma: treat as decimal if it looks like ",dd", else thousands.
-    t = /,\d{1,2}$/.test(t) ? t.replace(",", ".") : t.replace(/,/g, "");
-  }
-  const n = Number(t);
-  return Number.isFinite(n) ? n : NaN;
+  const t = token.replace(/[^\d.,]/g, "").replace(/[.,]+$/, "");
+  const [, whole, decimals = "0"] = t.match(/^(.*?)(?:[.,](\d{1,2}))?$/)!;
+  if (!/^(\d*|[1-9]\d{0,2}([.,])\d{3}(\2\d{3})*)$/.test(whole)) return NaN;
+  return Number(`${whole.replace(/[.,]/g, "")}.${decimals}`);
 }
 
 /** Find the first currency amount in a body string. */
@@ -126,7 +122,6 @@ export function parseCapture(raw: RawCapture, now = Date.now()): ParsedTxn | nul
     currency: found.currency,
     date,
     ts,
-    raw: `${raw.title} — ${raw.text}`,
   };
 }
 

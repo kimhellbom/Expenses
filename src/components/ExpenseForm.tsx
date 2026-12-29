@@ -13,12 +13,6 @@ import { AmountKeypad, amountToPence, penceToAmount } from "./AmountKeypad";
 // a double-tap on "Next"); ignore them, since one category tap saves.
 const STEP_GUARD_MS = 350;
 
-/** The stored rate as override text, so reopening an expense keeps its GBP value. */
-function storedRate(e?: Expense): string {
-  // A foreign row with rate 1 was captured with no rate available: use today's.
-  return !e || e.originalCurrency === "GBP" || e.fxRate === 1 ? "" : String(e.fxRate);
-}
-
 // Shared form for creating and editing an expense. Computes and stores the
 // canonical GBP amount, keeping the original amount/currency/rate for reference.
 export function ExpenseForm({
@@ -65,15 +59,19 @@ export function ExpenseForm({
   );
 
   // Rate = units of `currency` per 1 GBP. Editable so the user can override
-  // when offline or paying at a known rate.
+  // when offline or paying at a known rate. Editing keeps the rate the expense
+  // was saved with, so its GBP value doesn't drift with today's rate.
   const cacheRate = rateFor(currency, fxCache);
-  const [rateOverride, setRateOverride] = useState<string>(storedRate(seed));
+  // Foreign rows at rate 1 were captured by older versions with no rate: ignore it.
+  const savedRate =
+    seed?.originalCurrency === currency && seed.fxRate !== 1 ? seed.fxRate : undefined;
+  const [rateOverride, setRateOverride] = useState<string>("");
   const effectiveRate =
     currency === "GBP"
       ? 1
       : rateOverride.trim() !== ""
         ? Number(rateOverride)
-        : (cacheRate ?? NaN);
+        : (savedRate ?? cacheRate ?? NaN);
 
   const numericAmount = penceToAmount(digits);
   const gbp = useMemo(
@@ -92,7 +90,7 @@ export function ExpenseForm({
     if (!amountValid || !categoryId || saving.current) return;
     saving.current = true;
     const expense: Expense = {
-      ...initial,
+      ...initial, // keeps merchant + source on auto-captured rows
       id: initial?.id ?? newId(),
       amountGBP: gbp,
       originalAmount: round2(numericAmount),
@@ -156,7 +154,11 @@ export function ExpenseForm({
       <details className="fx-details">
         <summary>
           rate: 1 GBP = {Number.isFinite(effectiveRate) ? effectiveRate : "?"} {currency}
-          {cacheRate && fxCache?.date && !rateOverride.trim() ? ` (ECB ${fxCache.date})` : ""}
+          {effectiveRate === savedRate
+            ? " (saved rate)"
+            : effectiveRate === cacheRate && fxCache?.date
+              ? ` (ECB ${fxCache.date})`
+              : ""}
         </summary>
         <label className="fx-override">
           Override rate (1 GBP =)
