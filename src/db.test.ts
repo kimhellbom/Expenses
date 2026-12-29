@@ -8,6 +8,7 @@ import {
   importBackup,
   importInbox,
   resolvePending,
+  saveExpense,
   setMeta,
   type Backup,
 } from "./db";
@@ -52,6 +53,23 @@ describe("importBackup", () => {
     const after = await exportBackup();
     expect(after.categories).toEqual(BACKUP.categories);
     expect(after.expenses).toEqual(BACKUP.expenses);
+  });
+});
+
+describe("importInbox", () => {
+  it("doesn't overwrite an edited capture when the inbox is re-imported after a restore", async () => {
+    const lines = ["1756590300000|PRET|£5.00 with card"];
+    await importInbox(lines);
+    const [item] = await getPending();
+    await resolvePending(item.fingerprint, "lunch", true);
+    const captured = (await getExpenses()).find((e) => e.merchant === "PRET")!;
+    // Older versions also dropped these two fields on edit.
+    const edited = { ...captured, amountGBP: 6, originalAmount: 6, merchant: undefined, source: undefined };
+    await saveExpense(edited);
+
+    await setMeta("captureCapturedKeys", undefined); // not part of a backup
+    expect(await importInbox(lines)).toMatchObject({ added: 0, pending: 0, duplicates: 1 });
+    expect((await getExpenses()).find((e) => e.id === edited.id)?.amountGBP).toBe(6);
   });
 });
 

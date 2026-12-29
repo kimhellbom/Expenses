@@ -5,7 +5,7 @@ import { convertToGBP, rateFor, round2 } from "../fx";
 import { newId, saveExpense } from "../db";
 import { todayISO } from "../format";
 import { CategoryGrid } from "./CategoryGrid";
-import { AmountKeypad, amountToPence, penceToAmount } from "./AmountKeypad";
+import { AmountKeypad, amountToPence, formatPence, penceToAmount } from "./AmountKeypad";
 
 // Shared form for creating and editing an expense. Computes and stores the
 // canonical GBP amount, keeping the original amount/currency/rate for reference.
@@ -65,15 +65,12 @@ export function ExpenseForm({
 
   const needsRate = currency !== "GBP";
   const rateKnown = currency === "GBP" || Number.isFinite(effectiveRate);
-  const canSave =
-    !!categoryId &&
-    Number.isFinite(numericAmount) &&
-    numericAmount > 0 &&
-    Number.isFinite(gbp);
+  const canSave = !!categoryId && Number.isFinite(gbp);
 
   async function handleSave() {
     if (!canSave || !categoryId) return;
     const expense: Expense = {
+      ...initial, // keeps merchant + source on auto-captured rows
       id: initial?.id ?? newId(),
       amountGBP: gbp,
       originalAmount: round2(numericAmount),
@@ -200,10 +197,7 @@ export function ExpenseForm({
                 aria-label="Back to amount"
               >
                 ← {CURRENCY_SYMBOL[currency]}
-                {penceToAmount(digits).toLocaleString(undefined, {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}
+                {formatPence(digits)}
                 {needsRate && Number.isFinite(gbp) ? ` · £${gbp.toFixed(2)}` : ""}
               </button>
               {detailsFields}

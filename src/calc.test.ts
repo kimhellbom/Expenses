@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { applyCalcKey, evalExpr, hasOperation, prettyExpr, resultToExpr } from "./calc";
+import { applyCalcKey, evalExpr, prettyExpr, resultToExpr } from "./calc";
 
 describe("applyCalcKey", () => {
   it("appends digits", () => {
@@ -86,15 +86,6 @@ describe("resultToExpr", () => {
   it("lets a negative result be calculated with further", () => {
     expect(evalExpr(resultToExpr(-3) + "+10")).toBe(7);
     expect(evalExpr(resultToExpr(-3) + "*2")).toBe(-6);
-  });
-});
-
-describe("hasOperation", () => {
-  it("detects an operator between/after numbers", () => {
-    expect(hasOperation("2+3")).toBe(true);
-    expect(hasOperation("2+")).toBe(true);
-    expect(hasOperation("25")).toBe(false);
-    expect(hasOperation("")).toBe(false);
   });
 });
 

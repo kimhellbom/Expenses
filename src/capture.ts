@@ -25,7 +25,6 @@ export interface ParsedTxn {
   currency: Currency;
   date: string;
   ts: number;
-  raw: string;
 }
 
 export interface PendingTxn extends ParsedTxn {
@@ -123,7 +122,6 @@ export function parseCapture(raw: RawCapture, now = Date.now()): ParsedTxn | nul
     currency: found.currency,
     date,
     ts,
-    raw: `${raw.title} — ${raw.text}`,
   };
 }
 

@@ -171,7 +171,6 @@ export async function setMeta(key: string, value: unknown): Promise<void> {
 }
 
 export const FX_CACHE_KEY = "fxCache";
-export const LAST_RATES_KEY = "lastManualRates";
 
 export function getFxCache(): Promise<FxCache | undefined> {
   return getMeta<FxCache>(FX_CACHE_KEY);
@@ -221,7 +220,6 @@ export interface ImportSummary {
   pending: number;
   duplicates: number;
   failed: number;
-  pendingTotal: number;
 }
 
 /**
@@ -244,10 +242,15 @@ export async function importInbox(lines: string[]): Promise<ImportSummary> {
     .map((e) =>
       fingerprintOf(merchantKeyOf(e.merchant as string), e.originalCurrency, e.originalAmount, e.date),
     );
+  // The id keeps the original fingerprint even after the expense is edited.
+  const prefix = autoExpenseId("");
+  const existingIds = expenses
+    .filter((e) => e.id.startsWith(prefix))
+    .map((e) => e.id.slice(prefix.length));
   const res = ingestLines({
     lines,
     merchantRules: rules,
-    capturedKeys: [...capturedKeys, ...existingKeys],
+    capturedKeys: [...capturedKeys, ...existingIds, ...existingKeys],
     pending,
     fxCache,
     categoryIds: new Set(cats.map((c) => c.id)),
@@ -259,10 +262,9 @@ export async function importInbox(lines: string[]): Promise<ImportSummary> {
     const tx = db.transaction("expenses", "readwrite");
     for (const e of res.autoAdded) void tx.store.put(e);
     await tx.done;
-    const prefix = "auto:".length;
     await setCapturedKeys([
       ...capturedKeys,
-      ...res.autoAdded.map((e) => e.id.slice(prefix)),
+      ...res.autoAdded.map((e) => e.id.slice(prefix.length)),
     ]);
   }
   if (res.newPending.length) {
@@ -273,7 +275,6 @@ export async function importInbox(lines: string[]): Promise<ImportSummary> {
     pending: res.newPending.length,
     duplicates: res.duplicates,
     failed: res.failed,
-    pendingTotal: pending.length + res.newPending.length,
   };
 }
 
