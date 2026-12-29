@@ -42,15 +42,17 @@ export function ExpenseForm({
   const amountEntered = digits !== "";
 
   // Rate = units of `currency` per 1 GBP. Editable so the user can override
-  // when offline or paying at a known rate.
+  // when offline or paying at a known rate. Editing keeps the rate the expense
+  // was saved with, so its GBP value doesn't drift with today's rate.
   const cacheRate = rateFor(currency, fxCache);
+  const savedRate = initial?.originalCurrency === currency ? initial.fxRate : undefined;
   const [rateOverride, setRateOverride] = useState<string>("");
   const effectiveRate =
     currency === "GBP"
       ? 1
       : rateOverride.trim() !== ""
         ? Number(rateOverride)
-        : (cacheRate ?? NaN);
+        : (savedRate ?? cacheRate ?? NaN);
 
   const numericAmount = penceToAmount(digits);
   const gbp = useMemo(
@@ -121,7 +123,11 @@ export function ExpenseForm({
       <details className="fx-details">
         <summary>
           rate: 1 GBP = {Number.isFinite(effectiveRate) ? effectiveRate : "?"} {currency}
-          {cacheRate && fxCache?.date ? ` (ECB ${fxCache.date})` : ""}
+          {effectiveRate === savedRate
+            ? " (saved rate)"
+            : effectiveRate === cacheRate && fxCache?.date
+              ? ` (ECB ${fxCache.date})`
+              : ""}
         </summary>
         <label className="fx-override">
           Override rate (1 GBP =)

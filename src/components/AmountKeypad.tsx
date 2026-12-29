@@ -1,6 +1,6 @@
 import { memo, useState } from "react";
 import { CURRENCY_SYMBOL, type Currency } from "../types";
-import { applyCalcKey, evalExpr, prettyExpr } from "../calc";
+import { applyCalcKey, evalExpr, prettyExpr, resultToExpr } from "../calc";
 
 // Custom on-screen number pad so amount entry is instant and identical on iOS
 // and Android (iOS Safari can't open the native keyboard without a tap).
@@ -121,7 +121,7 @@ export const AmountKeypad = memo(function AmountKeypad({
       }
       if (k === "=") {
         const v = evalExpr(expr);
-        setExpr(v === null ? "" : String(Math.round(v * 1e9) / 1e9));
+        setExpr(v === null ? "" : resultToExpr(v));
         return;
       }
       setExpr((e) => applyCalcKey(e, k));

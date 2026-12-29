@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useStore } from "../store";
 import { dismissPending, resolvePending } from "../db";
+import type { PendingTxn } from "../capture";
 import { convertToGBP, rateFor } from "../fx";
 import { formatGBP, formatMoney, friendlyDate } from "../format";
 import { CategoryGrid } from "../components/CategoryGrid";
@@ -14,7 +15,9 @@ export function ReviewCaptures({ onDone }: { onDone: () => void }) {
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
 
-  const item = pending[0];
+  const hasRate = (p: PendingTxn) => !!rateFor(p.currency, fxCache);
+  // Captures still waiting for an FX rate go last so they don't block the rest.
+  const item = pending.find(hasRate) ?? pending[0];
 
   // Reset the picker whenever we advance to the next transaction.
   useEffect(() => {
@@ -73,6 +76,13 @@ export function ReviewCaptures({ onDone }: { onDone: () => void }) {
         <div className="review-meta">{friendlyDate(item.date)}</div>
       </div>
 
+      {!hasRate(item) && (
+        <p className="fx-warn">
+          Can't add this until a {item.currency} rate is available. Tap Done to keep it for later;
+          Skip discards it.
+        </p>
+      )}
+
       <label className="field-label">Category</label>
       <CategoryGrid categories={categories} selectedId={categoryId} onSelect={setCategoryId} />
 
@@ -93,7 +103,7 @@ export function ReviewCaptures({ onDone }: { onDone: () => void }) {
           type="button"
           className="btn btn-primary"
           onClick={add}
-          disabled={!categoryId || busy}
+          disabled={!categoryId || !hasRate(item) || busy}
         >
           Add expense
         </button>
